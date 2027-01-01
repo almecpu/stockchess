@@ -1,11 +1,13 @@
 import json
 import os
 import re
+import threading
 import chess
 import chess.engine
 
 ENGINE_PATH = "/usr/games/stockfish"
 STATE_FILE = "/tmp/games.json"
+_STATE_LOCK = threading.Lock()
 
 NATO_TO_FILE = {
     "a": "a", "alpha": "a", "alfa": "a", "ay": "a",
@@ -52,30 +54,39 @@ def load_all():
 
 def load_state(hi):
     uid = hi.request_envelope.context.system.user.user_id
-    return load_all().setdefault(
-        uid,
-        {"history": [], "strength_mode": "level", "skill_level": 4, "elo": 1500, "user_color": "white"},
-    )
+    with _STATE_LOCK:
+        return load_all().setdefault(
+            uid,
+            {
+                "history": [],
+                "strength_mode": "level",
+                "skill_level": 4,
+                "elo": 1500,
+                "user_color": "white",
+            },
+        )
 
 def save_state(hi, attrs):
     uid = hi.request_envelope.context.system.user.user_id
-    data = load_all()
-    data[uid] = attrs
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f)
+    with _STATE_LOCK:
+        data = load_all()
+        data[uid] = attrs
+        tmp = f"{STATE_FILE}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, STATE_FILE)
 
 def parse_file(raw):
-    if not raw:
-        return None
-    return NATO_TO_FILE.get(re.sub(r"[^a-z]", "", raw.strip().lower().split()[0]))
+    parts = (raw or "").strip().lower().split()
+    return NATO_TO_FILE.get(re.sub(r"[^a-z]", "", parts[0])) if parts else None
 
 def parse_rank(raw):
-    return WORD_TO_RANK.get(str(raw).strip().lower().split()[0]) if raw else None
+    parts = str(raw or "").strip().lower().split()
+    return WORD_TO_RANK.get(parts[0]) if parts else None
 
 def parse_promo(raw):
-    if not raw:
-        return None
-    return PROMO_MAP.get(re.sub(r"[^a-z]", "", raw.strip().lower().split()[0]))
+    parts = (raw or "").strip().lower().split()
+    return PROMO_MAP.get(re.sub(r"[^a-z]", "", parts[0])) if parts else None
 
 def speak_square(sq):
     n = chess.square_name(sq)
@@ -110,21 +121,44 @@ def strength_label(a):
 def engine_move(board, attrs):
     with chess.engine.SimpleEngine.popen_uci(ENGINE_PATH) as eng:
         if attrs.get("strength_mode") == "elo":
-            eng.configure({"UCI_LimitStrength": True, "UCI_Elo": max(1320, min(3190, int(attrs["elo"])))})
+            eng.configure({
+                "UCI_LimitStrength": True,
+                "UCI_Elo": max(1320, min(3190, int(attrs["elo"]))),
+            })
         else:
-            eng.configure({"UCI_LimitStrength": False, "Skill Level": max(0, min(20, int(attrs["skill_level"])))})
+            eng.configure({
+                "UCI_LimitStrength": False,
+                "Skill Level": max(0, min(20, int(attrs["skill_level"]))),
+            })
         return eng.play(board, chess.engine.Limit(time=1.1)).move
 
 def parse_freeform(board, raw):
-    skip = {"to", "on", "takes", "x", "move"}
-    toks = [t for t in re.sub(r"[^a-z0-9\s]", " ", (raw or "").lower()).split() if t not in skip]
+    raw_toks = re.sub(r"[^a-z0-9\s]", " ", (raw or "").lower()).split()
+    skip = {"on", "takes", "x", "move"}
+    toks = []
+    for t in raw_toks:
+        if t in skip:
+            continue
+        if t == "to" and not (toks and toks[-1] in NATO_TO_FILE):
+            continue
+        toks.append(t)
+
     joined = " ".join(toks)
+    k_uci = "e1g1" if board.turn == chess.WHITE else "e8g8"
+    q_uci = "e1c1" if board.turn == chess.WHITE else "e8c8"
     if "queenside" in joined or "long" in joined:
-        c = chess.Move.from_uci("e1c1" if board.turn == chess.WHITE else "e8c8")
+        c = chess.Move.from_uci(q_uci)
         return c if c in board.legal_moves else None
-    if "kingside" in joined or "short" in joined or "castle" in joined:
-        c = chess.Move.from_uci("e1g1" if board.turn == chess.WHITE else "e8g8")
+    if "kingside" in joined or "short" in joined:
+        c = chess.Move.from_uci(k_uci)
         return c if c in board.legal_moves else None
+    if "castle" in joined:
+        for uci in (k_uci, q_uci):
+            c = chess.Move.from_uci(uci)
+            if c in board.legal_moves:
+                return c
+        return None
+
     sqs, i = [], 0
     while i < len(toks):
         m = re.fullmatch(r"([a-h])([1-8])", toks[i])
@@ -139,6 +173,7 @@ def parse_freeform(board, raw):
             i += 2
             continue
         i += 1
+
     if len(sqs) >= 2:
         for suf in ("", "q"):
             c = chess.Move.from_uci(sqs[0] + sqs[1] + suf)
