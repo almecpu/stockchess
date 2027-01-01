@@ -184,7 +184,8 @@ class SquareMovesHandler(AbstractRequestHandler):
         tgts = [speak_square(m.to_square) for m in b.legal_moves if m.from_square == sq]
         msg = f"Nothing legal from {FILE_TO_NATO[sf]} {sr}." if not tgts else f"From {FILE_TO_NATO[sf]} {sr}: {', '.join(tgts)}."
         return hi.response_builder.speak(msg).ask(random.choice(REPROMPTS)).response
-        class HintHandler(AbstractRequestHandler):
+        
+class HintHandler(AbstractRequestHandler):
     def can_handle(self, hi):
         return is_intent_name("HintIntent")(hi)
     def handle(self, hi):
@@ -197,8 +198,8 @@ class SquareMovesHandler(AbstractRequestHandler):
         ev = f"mate in {abs(sc.mate())}" if sc.is_mate() else f"{sc.score(mate_score=10000) / 100.0:+.1f} pawns"
         msg = f"Looks like {ev}." if not pv else f"I'd look at {describe_move(b, pv[0])}, around {ev}."
         return hi.response_builder.speak(msg).ask(random.choice(REPROMPTS)).response
-        
-        class ReviewHandler(AbstractRequestHandler):
+
+class ReviewHandler(AbstractRequestHandler):
     def can_handle(self, hi):
         return is_intent_name("ReviewIntent")(hi)
     def handle(self, hi):
@@ -294,3 +295,5 @@ def alexa_webhook():
     if envelope.context.system.application.application_id != SKILL_ID:
         return "Invalid skill ID", 403
     return jsonify(serializer.serialize(skill.invoke(envelope, None)))
+
+        
