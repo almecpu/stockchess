@@ -3,3 +3,4 @@ flask-ask-sdk
 ask-sdk-core
 python-chess
 gunicorn
+oscrypto @ git+https://github.com/wbond/oscrypto.git@1547f535001ba568b239b87974655367590169a3
