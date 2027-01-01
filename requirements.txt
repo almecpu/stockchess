@@ -1,0 +1,5 @@
+flask
+flask-ask-sdk
+ask-sdk-core
+python-chess
+gunicorn
