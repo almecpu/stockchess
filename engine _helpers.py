@@ -1,8 +1,3 @@
-
-almeer.kamran@icloud.com
-4:34 PM (0 minutes ago)
-to me
-
 import json
 import os
 import re
@@ -49,27 +44,18 @@ PIECE_NAMES = {
     chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king",
 }
 
-
 def load_all():
     if not os.path.exists(STATE_FILE):
         return {}
     with open(STATE_FILE, "r", encoding="utf-8") as f:
         return json.load(f)
 
-
 def load_state(hi):
     uid = hi.request_envelope.context.system.user.user_id
     return load_all().setdefault(
         uid,
-        {
-            "history": [],
-            "strength_mode": "level",
-            "skill_level": 4,
-            "elo": 1500,
-            "user_color": "white",
-        },
+        {"history": [], "strength_mode": "level", "skill_level": 4, "elo": 1500, "user_color": "white"},
     )
-
 
 def save_state(hi, attrs):
     uid = hi.request_envelope.context.system.user.user_id
@@ -78,31 +64,22 @@ def save_state(hi, attrs):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f)
 
-
 def parse_file(raw):
     if not raw:
         return None
-    cleaned = re.sub(r"[^a-z]", "", raw.strip().lower().split()[0])
-    return NATO_TO_FILE.get(cleaned)
-
+    return NATO_TO_FILE.get(re.sub(r"[^a-z]", "", raw.strip().lower().split()[0]))
 
 def parse_rank(raw):
-    if not raw:
-        return None
-    return WORD_TO_RANK.get(str(raw).strip().lower().split()[0])
-
+    return WORD_TO_RANK.get(str(raw).strip().lower().split()[0]) if raw else None
 
 def parse_promo(raw):
     if not raw:
         return None
-    cleaned = re.sub(r"[^a-z]", "", raw.strip().lower().split()[0])
-    return PROMO_MAP.get(cleaned)
-
+    return PROMO_MAP.get(re.sub(r"[^a-z]", "", raw.strip().lower().split()[0]))
 
 def speak_square(sq):
     n = chess.square_name(sq)
     return f"{FILE_TO_NATO[n[0]]} {n[1]}"
-
 
 def describe_move(b, m):
     if b.is_kingside_castling(m):
@@ -118,13 +95,11 @@ def describe_move(b, m):
         out += f" promoting to {PIECE_NAMES[m.promotion]}"
     return out
 
-
 def rebuild_board(history):
     b = chess.Board()
     for u in history:
         b.push_uci(u)
     return b
-
 
 def strength_label(a):
     if a.get("strength_mode") == "elo":
@@ -132,21 +107,13 @@ def strength_label(a):
     lvl = a.get("skill_level", 4)
     return "level 20, full strength" if lvl == 20 else f"level {lvl}"
 
-
 def engine_move(board, attrs):
     with chess.engine.SimpleEngine.popen_uci(ENGINE_PATH) as eng:
         if attrs.get("strength_mode") == "elo":
-            eng.configure({
-                "UCI_LimitStrength": True,
-                "UCI_Elo": max(1320, min(3190, int(attrs["elo"]))),
-            })
+            eng.configure({"UCI_LimitStrength": True, "UCI_Elo": max(1320, min(3190, int(attrs["elo"])))})
         else:
-            eng.configure({
-                "UCI_LimitStrength": False,
-                "Skill Level": max(0, min(20, int(attrs["skill_level"]))),
-            })
+            eng.configure({"UCI_LimitStrength": False, "Skill Level": max(0, min(20, int(attrs["skill_level"])))})
         return eng.play(board, chess.engine.Limit(time=1.1)).move
-
 
 def parse_freeform(board, raw):
     skip = {"to", "on", "takes", "x", "move"}
@@ -158,8 +125,7 @@ def parse_freeform(board, raw):
     if "kingside" in joined or "short" in joined or "castle" in joined:
         c = chess.Move.from_uci("e1g1" if board.turn == chess.WHITE else "e8g8")
         return c if c in board.legal_moves else None
-    sqs = []
-    i = 0
+    sqs, i = [], 0
     while i < len(toks):
         m = re.fullmatch(r"([a-h])([1-8])", toks[i])
         if m:
